@@ -805,6 +805,24 @@ footer {
   font-size: 0.85rem;
 }
 
+.advanced-search-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.advanced-search-sort select {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  border-radius: 3px;
+  background: #0b0f1a;
+  color: var(--text-main);
+}
+
 .advanced-search-results {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
@@ -883,6 +901,12 @@ footer {
 
   .search-container {
     flex-basis: min(100%, 320px);
+  }
+}
+
+@media (min-width: 900px) and (orientation: landscape) {
+  #learnset .move-info-column {
+    display: table-cell;
   }
 }
 
@@ -1206,6 +1230,27 @@ footer {
   text-shadow: 0 0 8px #ff00ff, 0 0 16px #ff00ff;
 }
 
+.move-info-column {
+  display: none;
+}
+
+.move-type-cell,
+.move-class-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.move-type-cell .move-type-badge {
+  margin: 0;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+}
+
+.move-class-cell {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
 tbody tr {
   border-bottom: 1px solid rgba(0,255,255,0.25);
 }
@@ -1309,7 +1354,8 @@ tbody tr:hover {
   position: relative;
 }
 
-#pokemonForms {
+#pokemonForms,
+#pokemonStatsForms {
   height: 50px;
   overflow-y: auto;
   display: flex;

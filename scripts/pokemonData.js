@@ -11,8 +11,12 @@ const speciesCache = new Map();
 const evolutionChainCache = new Map();
 const abilityCache = new Map();
 const moveCache = new Map();
+const moveDataPending = new Map();
 let activePokemonRequestId = 0;
 let evolutionRenderRequestId = 0;
+let moveTableRequestId = 0;
+let moveTablesRenderedRequestId = 0;
+let pendingMoveTableData = null;
 let suggestionTimer = null;
 let dropdownFrame = null;
 let viewedPokemon = [];
@@ -77,6 +81,16 @@ async function fetchJson(url) {
   return data;
 }
 
+function getMoveData(url) {
+  const cached = getCachedValue(moveCache, url);
+  if (cached !== undefined) return Promise.resolve(cached);
+  if (moveDataPending.has(url)) return moveDataPending.get(url);
+
+  const request = fetchJson(url).finally(() => moveDataPending.delete(url));
+  moveDataPending.set(url, request);
+  return request;
+}
+
 // ===============================
 // DOMContentLoaded WRAPPER
 // ===============================
@@ -91,8 +105,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   const pokemonTypesEl = document.getElementById("pokemonTypes");
   const statsContainer = document.getElementById("statsList");
   const learnsetContainer = document.getElementById("learnsetTable");
-  const prevBtn = document.getElementById("prevDex");
-  const nextBtn = document.getElementById("nextDex");
+  const prevBtns = [document.getElementById("prevDex"), document.getElementById("prevStatsDex")];
+  const nextBtns = [document.getElementById("nextDex"), document.getElementById("nextStatsDex")];
   const previousViewedBtn = document.getElementById("previousViewed");
   const nextViewedBtn = document.getElementById("nextViewed");
 
@@ -125,13 +139,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   );
 
   // ✅ ADD NAV LISTENERS HERE
-  prevBtn?.addEventListener("click", () => {
-    navigateDex(-1);
-  });
-
-  nextBtn?.addEventListener("click", () => {
-    navigateDex(1);
-  });
+  prevBtns.forEach(button => button?.addEventListener("click", () => navigateDex(-1)));
+  nextBtns.forEach(button => button?.addEventListener("click", () => navigateDex(1)));
+  document.querySelector('.tab[data-tab="learnset"]')?.addEventListener("click", renderPendingMoveTables);
 
   previousViewedBtn?.addEventListener("click", () => navigatePokemonHistory(-1));
   nextViewedBtn?.addEventListener("click", () => navigatePokemonHistory(1));
@@ -500,6 +510,41 @@ async function preloadAlternateFormArtwork(species) {
 // ===============================
 // RENDER POKÉMON
 // ===============================
+function renderPokemonFormButtons(container, species, pokemonNameEl, pokemonDexEl, pokemonImgEl, pokemonShinyImgEl, pokemonTypesEl, statsContainer, learnsetContainer) {
+  if (!container) return;
+  if (species.varieties.length <= 1) {
+    container.replaceChildren();
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  species.varieties.forEach(variety => {
+    const button = document.createElement("button");
+    button.classList.add("form-button", "neon-text");
+    button.textContent = capitalize(
+      variety.pokemon.name
+        .replace(`${species.name}-`, "")
+        .replace(species.name, "Normal")
+    );
+    button.dataset.searchAttribute = "form";
+    button.dataset.searchValue = variety.pokemon.name;
+    button.addEventListener("click", () => {
+      loadPokemon(
+        variety.pokemon.name,
+        pokemonNameEl,
+        pokemonDexEl,
+        pokemonImgEl,
+        pokemonShinyImgEl,
+        pokemonTypesEl,
+        statsContainer,
+        learnsetContainer
+      );
+    });
+    fragment.appendChild(button);
+  });
+  container.replaceChildren(fragment);
+}
+
 async function renderPokemon(data, species, pokemonNameEl, pokemonDexEl, pokemonImgEl, pokemonShinyImgEl, pokemonTypesEl, statsContainer, learnsetContainer, requestId) {
   pokemonNameEl.textContent = capitalize(data.name);
   pokemonNameEl.dataset.searchAttribute = "pokemon";
@@ -520,42 +565,28 @@ async function renderPokemon(data, species, pokemonNameEl, pokemonDexEl, pokemon
   void preloadPokemonArtwork(data);
   void preloadAlternateFormArtwork(species);
 
-  const formsContainer = document.getElementById("pokemonForms");
-
-  if (formsContainer && species.varieties.length > 1) {
-    const fragment = document.createDocumentFragment();
-
-    species.varieties.forEach(v => {
-      const btn = document.createElement("button");
-      btn.classList.add("form-button", "neon-text");
-      btn.textContent = capitalize(
-        v.pokemon.name
-          .replace(species.name + "-", "")
-          .replace(species.name, "Normal")
-      );
-          btn.dataset.searchAttribute = "form";
-          btn.dataset.searchValue = v.pokemon.name;
-
-      btn.addEventListener("click", () => {
-        loadPokemon(
-          v.pokemon.name,
-          pokemonNameEl,
-          pokemonDexEl,
-          pokemonImgEl,
-          pokemonShinyImgEl,
-          pokemonTypesEl,
-          statsContainer,
-          learnsetContainer
-        );
-      });
-
-      fragment.appendChild(btn);
-    });
-
-    formsContainer.replaceChildren(fragment);
-  } else if (formsContainer) {
-    formsContainer.replaceChildren();
-  }
+  renderPokemonFormButtons(
+    document.getElementById("pokemonForms"),
+    species,
+    pokemonNameEl,
+    pokemonDexEl,
+    pokemonImgEl,
+    pokemonShinyImgEl,
+    pokemonTypesEl,
+    statsContainer,
+    learnsetContainer
+  );
+  renderPokemonFormButtons(
+    document.getElementById("pokemonStatsForms"),
+    species,
+    pokemonNameEl,
+    pokemonDexEl,
+    pokemonImgEl,
+    pokemonShinyImgEl,
+    pokemonTypesEl,
+    statsContainer,
+    learnsetContainer
+  );
 
   const typesFragment = document.createDocumentFragment();
   data.types.forEach(t => {
@@ -574,6 +605,8 @@ async function renderPokemon(data, species, pokemonNameEl, pokemonDexEl, pokemon
   if (pokemonDexEl) {
     pokemonDexEl.textContent = `#${species.id.toString().padStart(4, "0")}`;
   }
+  const statsDexEl = document.getElementById("statsDexNumber");
+  if (statsDexEl) statsDexEl.textContent = `#${species.id.toString().padStart(4, "0")}`;
 
   renderStats(data.stats, statsContainer);
 
@@ -610,12 +643,7 @@ async function renderPokemon(data, species, pokemonNameEl, pokemonDexEl, pokemon
     abilitiesEl.replaceChildren(abilitiesFragment);
   }
 
-  renderLearnset(data.moves, learnsetContainer);
-
-  const otherMovesContainer = document.getElementById("otherMovesTable");
-  if (otherMovesContainer) {
-    renderOtherMoves(data.moves, otherMovesContainer);
-  }
+  queueMoveTables(data.moves);
 
   const flavor = species.flavor_text_entries.find(e => e.language.name === "en");
   const flavorTextEl = document.getElementById("flavorText");
@@ -642,13 +670,23 @@ function getEvolutionStages(rootEvolution) {
 }
 
 async function renderEvolutionLine(species, pokemonRequestId) {
-  const section = document.getElementById("evolutionSection");
-  const stagesContainer = document.getElementById("evolutionStages");
-  if (!section || !stagesContainer) return;
+  const containers = [
+    {
+      section: document.getElementById("evolutionSection"),
+      stages: document.getElementById("evolutionStages")
+    },
+    {
+      section: document.getElementById("statsEvolutionSection"),
+      stages: document.getElementById("statsEvolutionStages")
+    }
+  ].filter(({ section, stages }) => section && stages);
+  if (containers.length === 0) return;
 
   const requestId = ++evolutionRenderRequestId;
-  section.hidden = true;
-  stagesContainer.replaceChildren();
+  containers.forEach(({ section, stages }) => {
+    section.hidden = true;
+    stages.replaceChildren();
+  });
 
   if (!species.evolution_chain?.url) return;
 
@@ -659,53 +697,54 @@ async function renderEvolutionLine(species, pokemonRequestId) {
     const stages = getEvolutionStages(evolutionData.chain);
     if (stages.reduce((count, stage) => count + stage.length, 0) < 2) return;
 
-    const fragment = document.createDocumentFragment();
-    stages.forEach((stage, index) => {
-      const stageRow = document.createElement("div");
-      stageRow.className = "evolution-stage";
-
-      const stageLabel = document.createElement("span");
-      stageLabel.className = "evolution-stage-label";
-      stageLabel.textContent = `Stage ${index + 1}`;
-      stageLabel.dataset.searchAttribute = "stage";
-      stageLabel.dataset.searchValue = String(index + 1);
-      stageRow.appendChild(stageLabel);
-
-      stage.forEach(evolution => {
-        const name = evolution.species.name;
-        const button = document.createElement("button");
-        const isCurrentSpecies = name === species.name;
-        button.type = "button";
-        button.className = `evolution-button${isCurrentSpecies ? " active-evolution" : ""}`;
-        button.textContent = capitalize(name.replace(/-/g, " "));
-        button.dataset.searchAttribute = "stage";
-        button.dataset.searchValue = evolution.evolves_to.length === 0 ? "final" : String(index + 1);
-        if (isCurrentSpecies) {
-          button.disabled = true;
-          button.setAttribute("aria-current", "true");
-        } else {
-          button.addEventListener("click", () => {
-            loadPokemon(
-              name,
-              document.getElementById("pokemonName"),
-              document.getElementById("dexNumber"),
-              document.getElementById("pokemonImage"),
-              document.getElementById("pokemonShinyImage"),
-              document.getElementById("pokemonTypes"),
-              document.getElementById("statsList"),
-              document.getElementById("learnsetTable")
-            );
-          });
-        }
-        stageRow.appendChild(button);
-      });
-
-      fragment.appendChild(stageRow);
-    });
-
     if (requestId !== evolutionRenderRequestId) return;
-    stagesContainer.replaceChildren(fragment);
-    section.hidden = false;
+    containers.forEach(({ section, stages: stagesContainer }) => {
+      const fragment = document.createDocumentFragment();
+      stages.forEach((stage, index) => {
+        const stageRow = document.createElement("div");
+        stageRow.className = "evolution-stage";
+
+        const stageLabel = document.createElement("span");
+        stageLabel.className = "evolution-stage-label";
+        stageLabel.textContent = `Stage ${index + 1}`;
+        stageLabel.dataset.searchAttribute = "stage";
+        stageLabel.dataset.searchValue = String(index + 1);
+        stageRow.appendChild(stageLabel);
+
+        stage.forEach(evolution => {
+          const name = evolution.species.name;
+          const button = document.createElement("button");
+          const isCurrentSpecies = name === species.name;
+          button.type = "button";
+          button.className = `evolution-button${isCurrentSpecies ? " active-evolution" : ""}`;
+          button.textContent = capitalize(name.replace(/-/g, " "));
+          button.dataset.searchAttribute = "stage";
+          button.dataset.searchValue = evolution.evolves_to.length === 0 ? "final" : String(index + 1);
+          if (isCurrentSpecies) {
+            button.disabled = true;
+            button.setAttribute("aria-current", "true");
+          } else {
+            button.addEventListener("click", () => {
+              loadPokemon(
+                name,
+                document.getElementById("pokemonName"),
+                document.getElementById("dexNumber"),
+                document.getElementById("pokemonImage"),
+                document.getElementById("pokemonShinyImage"),
+                document.getElementById("pokemonTypes"),
+                document.getElementById("statsList"),
+                document.getElementById("learnsetTable")
+              );
+            });
+          }
+          stageRow.appendChild(button);
+        });
+
+        fragment.appendChild(stageRow);
+      });
+      stagesContainer.replaceChildren(fragment);
+      section.hidden = false;
+    });
   } catch (err) {
     console.error("Evolution chain load error:", err);
   }
@@ -816,18 +855,142 @@ function renderStats(stats, container) {
 // ===============================
 // RENDER LEARNSET
 // ===============================
-function renderLearnset(moves, container) {
-  const fragment = document.createDocumentFragment();
+function queueMoveTables(moves) {
+  pendingMoveTableData = moves;
+  moveTableRequestId++;
+  if (document.querySelector('.tab[data-tab="learnset"]')?.classList.contains("active")) {
+    void renderPendingMoveTables();
+  }
+}
 
-  moves
+async function renderPendingMoveTables() {
+  if (!pendingMoveTableData || moveTablesRenderedRequestId === moveTableRequestId) return;
+
+  const requestId = moveTableRequestId;
+  moveTablesRenderedRequestId = requestId;
+  const learnsetContainer = document.getElementById("learnsetTable");
+  const otherMovesContainer = document.getElementById("otherMovesTable");
+  if (!learnsetContainer || !otherMovesContainer) return;
+
+  try {
+    await Promise.all([
+      renderLearnset(pendingMoveTableData, learnsetContainer, requestId),
+      renderOtherMoves(pendingMoveTableData, otherMovesContainer, requestId)
+    ]);
+  } catch (error) {
+    console.error("Learnset rendering error:", error);
+    if (moveTablesRenderedRequestId === requestId) moveTablesRenderedRequestId = 0;
+  }
+}
+
+let moveInfoObserver;
+const moveInfoByTypeCell = new WeakMap();
+
+async function renderMoveRows(entries, container, requestId, createRow) {
+  clearObservedMoveInfo(container);
+  container.replaceChildren();
+
+  for (let start = 0; start < entries.length; start += 40) {
+    if (requestId !== moveTableRequestId) return;
+    const fragment = document.createDocumentFragment();
+    const moveInfoEntries = [];
+    entries.slice(start, start + 40).forEach(entry => {
+      fragment.appendChild(createRow(entry, moveInfoEntries));
+    });
+    container.appendChild(fragment);
+    moveInfoEntries.forEach(observeMoveInfo);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  }
+}
+
+function populateMoveInfoCells(entries) {
+  let nextEntry = 0;
+  const worker = async () => {
+    while (nextEntry < entries.length) {
+      const entry = entries[nextEntry++];
+      try {
+        const moveData = await getMoveData(entry.url);
+        const typeName = moveData?.type?.name;
+        const damageClass = moveData?.damage_class?.name;
+        const classLabels = { physical: "Physical", special: "Special", status: "Utility" };
+        if (!typeName || !classLabels[damageClass]) throw new Error("Move type or class is unavailable");
+
+        const typeBadge = document.createElement("span");
+        typeBadge.className = `type move-type-badge ${typeName}`;
+        typeBadge.textContent = capitalize(typeName);
+        entry.typeCell.replaceChildren(typeBadge);
+        entry.typeCell.setAttribute("aria-label", `Move type: ${capitalize(typeName)}`);
+
+        const classLabel = classLabels[damageClass];
+        entry.classCell.textContent = classLabel;
+        entry.classCell.title = damageClass === "status" ? "Status move (utility)" : `${classLabel} move`;
+        entry.classCell.setAttribute("aria-label", entry.classCell.title);
+      } catch (error) {
+        console.error(`Move info load error for ${entry.name}:`, error);
+        entry.typeCell.textContent = "Unavailable";
+        entry.classCell.textContent = "Unavailable";
+        entry.typeCell.setAttribute("aria-label", "Move type unavailable");
+        entry.classCell.setAttribute("aria-label", "Move class unavailable");
+      }
+    }
+  };
+
+  return Promise.all(Array.from({ length: Math.min(6, entries.length) }, () => worker()));
+}
+
+function observeMoveInfo(entry) {
+  if (typeof IntersectionObserver === "undefined") {
+    void populateMoveInfoCells([entry]);
+    return;
+  }
+
+  if (!moveInfoObserver) {
+    moveInfoObserver = new IntersectionObserver(observedEntries => {
+      const visibleEntries = [];
+      observedEntries.forEach(observedEntry => {
+        if (!observedEntry.isIntersecting) return;
+        moveInfoObserver.unobserve(observedEntry.target);
+        const moveInfo = moveInfoByTypeCell.get(observedEntry.target);
+        if (moveInfo) visibleEntries.push(moveInfo);
+      });
+      void populateMoveInfoCells(visibleEntries);
+    }, { rootMargin: "100px 0px" });
+  }
+
+  moveInfoByTypeCell.set(entry.typeCell, entry);
+  moveInfoObserver.observe(entry.typeCell);
+}
+
+function clearObservedMoveInfo(container) {
+  if (!moveInfoObserver) return;
+  container.querySelectorAll(".move-type-cell").forEach(cell => moveInfoObserver.unobserve(cell));
+}
+
+function createMoveInfoCells(name, url, entries) {
+  const typeCell = document.createElement("td");
+  typeCell.className = "move-info-column move-type-cell";
+  typeCell.textContent = "Loading";
+  typeCell.setAttribute("aria-label", "Loading move type");
+
+  const classCell = document.createElement("td");
+  classCell.className = "move-info-column move-class-cell";
+  classCell.textContent = "Loading";
+  classCell.setAttribute("aria-label", "Loading move class");
+  entries.push({ name, url, typeCell, classCell });
+  return [typeCell, classCell];
+}
+
+function renderLearnset(moves, container, requestId) {
+  const entries = moves
     .map(m => {
       const levelUp = m.version_group_details.find(d => d.move_learn_method.name === "level-up");
       if (!levelUp) return null;
       return { name: m.move.name, level: levelUp.level_learned_at, url: m.move.url};
     })
     .filter(Boolean)
-    .sort((a, b) => a.level - b.level)
-    .forEach(m => {
+    .sort((a, b) => a.level - b.level);
+
+  return renderMoveRows(entries, container, requestId, (m, moveInfoEntries) => {
       const row = document.createElement("tr");
       const levelTd = document.createElement("td");
       levelTd.textContent = m.level;
@@ -840,17 +1003,16 @@ function renderLearnset(moves, container) {
       moveTd.dataset.searchValue = m.name;
       attachMoveTooltip(moveTd, m.url);
 
-      row.append(levelTd, moveTd);
-      fragment.appendChild(row);
+      const moveInfoCells = createMoveInfoCells(m.name, m.url, moveInfoEntries);
+      row.append(levelTd, moveTd, ...moveInfoCells);
+      return row;
     });
-
-  container.replaceChildren(fragment);
 }
 
 // ===============================
 // RENDER MoveSET
 // ===============================
-function renderOtherMoves(moves, container) {
+function renderOtherMoves(moves, container, requestId) {
   const seen = new Set();
   const collected = [];
 
@@ -877,8 +1039,7 @@ function renderOtherMoves(moves, container) {
     return a.moveName.localeCompare(b.moveName);
   });
 
-  const fragment = document.createDocumentFragment();
-  collected.forEach(entry => {
+  return renderMoveRows(collected, container, requestId, (entry, moveInfoEntries) => {
     const row = document.createElement("tr");
 
     const methodTd = document.createElement("td");
@@ -893,11 +1054,10 @@ function renderOtherMoves(moves, container) {
 
     attachMoveTooltip(moveTd, entry.moveUrl);
 
-    row.append(methodTd, moveTd);
-    fragment.appendChild(row);
+    const moveInfoCells = createMoveInfoCells(entry.moveName, entry.moveUrl, moveInfoEntries);
+    row.append(methodTd, moveTd, ...moveInfoCells);
+    return row;
   });
-
-  container.replaceChildren(fragment);
 }
 
 // ===============================
@@ -924,7 +1084,7 @@ async function attachMoveTooltip(cell, moveUrl) {
   cell.addEventListener("mouseenter", async () => {
     try {
       cell.dataset.tooltip = "Loading...";
-      const moveData = await fetchJson(moveUrl);
+      const moveData = await getMoveData(moveUrl);
       if (!moveData) throw new Error("Move data unavailable");
       cell.dataset.tooltip = buildMoveTooltip(moveData);
     } catch (err) {

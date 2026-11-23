@@ -75,7 +75,17 @@
 
     <div id="stats" class="tab-content">
       <h2>Base Stats</h2>
+      <div id="pokemonStatsForms"></div>
+      <div class="dex-wrapper">
+        <button id="prevStatsDex" class="dex-arrow" type="button" aria-label="Previous Pokédex entry">◀</button>
+        <div class="dex-number">Dex #: <span id="statsDexNumber"></span></div>
+        <button id="nextStatsDex" class="dex-arrow" type="button" aria-label="Next Pokédex entry">▶</button>
+      </div>
       <ul id="statsList"></ul>
+      <section id="statsEvolutionSection" class="evolution-section" hidden aria-labelledby="statsEvolutionHeading">
+        <h3 id="statsEvolutionHeading">Evolution line</h3>
+        <div id="statsEvolutionStages" class="evolution-stages"></div>
+      </section>
     </div>
 
     <div id="learnset" class="tab-content">
@@ -85,6 +95,8 @@
           <tr>
             <th>Level</th>
             <th>Move</th>
+            <th class="move-info-column">Type</th>
+            <th class="move-info-column">Class</th>
           </tr>
         </thead>
         <tbody id="learnsetTable"></tbody>
@@ -96,6 +108,8 @@
           <tr>
             <th>Method</th>
             <th>Move</th>
+            <th class="move-info-column">Type</th>
+            <th class="move-info-column">Class</th>
           </tr>
         </thead>
         <tbody id="otherMovesTable"></tbody>
@@ -132,9 +146,16 @@
             <div id="advancedRegionalToggles" class="advanced-search-toggles"></div>
             <div class="advanced-search-toggles">
               <label><input type="checkbox" name="classification" value="paradox" checked /> Paradox</label>
-              <label><input type="checkbox" name="classification" value="mega" checked /> Mega</label>
-              <label><input type="checkbox" name="classification" value="gmax" checked /> Gigantamax</label>
+              <label><input type="checkbox" name="classification" value="mega" /> Mega</label>
+              <label><input type="checkbox" name="classification" value="gmax" /> Gigantamax</label>
               <label><input type="checkbox" name="classification" value="gender" checked /> Gender variants</label>
+            </div>
+          </details>
+          <details class="advanced-filter-group">
+            <summary>Miscellaneous</summary>
+            <div class="advanced-search-toggles">
+              <label><input type="checkbox" name="includeAshHatPikachu" /> Include Ash-hat Pikachu forms</label>
+              <label><input type="checkbox" name="includeRiderForms" /> Include Koraidon and Miraidon forms</label>
             </div>
           </details>
           <details class="advanced-filter-group">
@@ -255,6 +276,16 @@
           <button type="submit">Find Pokémon</button>
           <button id="randomAdvancedSearch" type="button">Random Pokémon</button>
           <button id="clearAdvancedSearch" type="button">Clear</button>
+        </div>
+        <div class="advanced-search-sort">
+          <label for="advancedSearchSort">Sort results</label>
+          <select id="advancedSearchSort" name="sortBy">
+            <option value="dex-asc" selected>National Dex (low to high)</option>
+            <option value="dex-desc">National Dex (high to low)</option>
+            <option value="bst-asc">BST (low to high)</option>
+            <option value="bst-desc">BST (high to low)</option>
+            <option value="name-asc">Name (A to Z)</option>
+          </select>
         </div>
         <p id="advancedSearchStatus" class="advanced-search-status" aria-live="polite"></p>
         <div id="advancedSearchResults" class="advanced-search-results"></div>

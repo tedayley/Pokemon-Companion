@@ -4,6 +4,8 @@ const advancedSpeciesPending = new Map();
 const advancedEvolutionStagesPending = new Map();
 const advancedOptionListPromises = new Map();
 const advancedStatKeys = ["total", "hp", "attack", "defense", "special-attack", "special-defense", "speed"];
+const advancedAshHatPikachuPattern = /^pikachu-(?:original|hoenn|sinnoh|unova|kalos|alola|world)-cap$/;
+const advancedRiderFormPattern = /^(?:koraidon|miraidon)-/;
 let advancedSearchIndexPromise;
 
 async function loadAdvancedResourceList(resource) {
@@ -436,6 +438,9 @@ function setupAdvancedSearch() {
       classifications: new Set(formData.getAll("classification")),
       classificationTarget: String(formData.get("classificationTarget") || ""),
       includeNormalForms: formData.get("includeNormalForms") === "on",
+      includeAshHatPikachu: formData.get("includeAshHatPikachu") === "on",
+      includeRiderForms: formData.get("includeRiderForms") === "on",
+      sortBy: String(formData.get("sortBy") || "dex-asc"),
       stages: new Set(formData.getAll("stage")),
       pokemon: String(formData.get("pokemon") || ""),
       formTag: String(formData.get("formTag") || ""),
@@ -467,12 +472,15 @@ function setupAdvancedSearch() {
       filters.stages.size > 0 || filters.evolutionLength !== null ||
       filters.pokemon !== "" || filters.formTag !== "" ||
       filters.classificationTarget !== "" ||
+      !filters.includeAshHatPikachu || !filters.includeRiderForms ||
       filters.moves.size > 0 || filters.abilities.size > 0 || filters.statRanges.length > 0;
   }
 
   function matchesRecord(record, filters, index, typeCount) {
     if (filters.generations.size < index.generations.length && !filters.generations.has(record.generation)) return false;
     if (filters.pokemon && record.name !== filters.pokemon) return false;
+    if (!filters.includeAshHatPikachu && advancedAshHatPikachuPattern.test(record.name)) return false;
+    if (!filters.includeRiderForms && advancedRiderFormPattern.test(record.name)) return false;
 
     const matchesType = record.types.some(type => filters.types.has(type));
     if (filters.excludeTypes ? matchesType : filters.types.size < typeCount && !matchesType) return false;
@@ -530,6 +538,9 @@ function setupAdvancedSearch() {
 
   async function matchesVariant(record, filters, index) {
     if (filters.formTag) return record.formTags.includes(filters.formTag);
+    if (!filters.classificationTarget &&
+        ((filters.includeAshHatPikachu && advancedAshHatPikachuPattern.test(record.name)) ||
+         (filters.includeRiderForms && advancedRiderFormPattern.test(record.name)))) return true;
     const variantCategories = [
       ...Array.from(index.regionalTags, region => `regional:${region}`),
       "paradox", "mega", "gmax", "gender"
@@ -705,7 +716,19 @@ function setupAdvancedSearch() {
     }
     if (requestId !== searchRequestId) return;
 
-    matches.sort((left, right) => left.speciesId - right.speciesId || left.name.localeCompare(right.name));
+    const sortComparators = {
+      "dex-asc": (left, right) => left.speciesId - right.speciesId,
+      "dex-desc": (left, right) => right.speciesId - left.speciesId,
+      "bst-asc": (left, right) => left.totalStats - right.totalStats,
+      "bst-desc": (left, right) => right.totalStats - left.totalStats,
+      "name-asc": (left, right) => left.name.localeCompare(right.name)
+    };
+    const comparePrimary = sortComparators[filters.sortBy] || sortComparators["dex-asc"];
+    matches.sort((left, right) =>
+      comparePrimary(left, right) ||
+      left.speciesId - right.speciesId ||
+      left.name.localeCompare(right.name)
+    );
     if (randomPick && matches.length > 0) {
       const randomPool = matches.slice();
       const picks = [];
