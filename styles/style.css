@@ -779,6 +779,7 @@ footer {
 
 .advanced-search-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.85rem;
 }
@@ -797,6 +798,14 @@ footer {
   color: #071017;
   font-weight: 700;
   text-shadow: none;
+}
+
+.advanced-search-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 .advanced-search-status {

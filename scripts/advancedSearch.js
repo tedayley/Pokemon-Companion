@@ -438,6 +438,7 @@ function setupAdvancedSearch() {
       classifications: new Set(formData.getAll("classification")),
       classificationTarget: String(formData.get("classificationTarget") || ""),
       includeNormalForms: formData.get("includeNormalForms") === "on",
+      onePerDexNumber: formData.get("onePerDexNumber") === "on",
       includeAshHatPikachu: formData.get("includeAshHatPikachu") === "on",
       includeRiderForms: formData.get("includeRiderForms") === "on",
       sortBy: String(formData.get("sortBy") || "dex-asc"),
@@ -503,21 +504,13 @@ function setupAdvancedSearch() {
     return true;
   }
 
-  async function matchesClassification(record, filters, index) {
+  async function matchesClassification(record, filters) {
     if (filters.classificationTarget) {
       const target = filters.classificationTarget;
-      const normalFormMatchesCategory = filters.includeNormalForms && record.isDefault &&
-        (index.formNamesBySpecies.get(record.speciesName) || []).some(form => {
-          if (target.startsWith("regional:")) return form.tags.includes(target.slice("regional:".length));
-          if (target === "mega") return form.tags.some(tag => index.megaTags.has(tag));
-          if (target === "gmax") return form.tags.includes("gmax");
-          if (target === "gender") return form.tags.includes("male") || form.tags.includes("female");
-          return false;
-        });
-      if (target.startsWith("regional:")) return record.regionalRegions.includes(target.slice("regional:".length)) || normalFormMatchesCategory;
-      if (target === "mega") return record.isMega || normalFormMatchesCategory;
-      if (target === "gmax") return record.formTags.includes("gmax") || normalFormMatchesCategory;
-      if (target === "gender") return record.isGenderVariant || normalFormMatchesCategory;
+      if (target.startsWith("regional:")) return record.regionalRegions.includes(target.slice("regional:".length));
+      if (target === "mega") return record.isMega;
+      if (target === "gmax") return record.formTags.includes("gmax");
+      if (target === "gender") return record.isGenderVariant;
       const species = await getAdvancedSpeciesData(record.speciesId);
       if (target === "paradox") {
         return species?.genera?.some(entry => entry.language.name === "en" && entry.genus === "Paradox Pokémon") || false;
@@ -555,21 +548,14 @@ function setupAdvancedSearch() {
       matchesSelectedVariant = species?.genera?.some(entry => entry.language.name === "en" && entry.genus === "Paradox Pokémon") || false;
     }
     if (matchesSelectedVariant) return true;
+    if (variantCategories.includes(filters.classificationTarget)) return false;
     if (!filters.includeNormalForms || !record.isDefault) return false;
 
     const selectedBaseClassifications = ["regular", "legendary", "mythical"]
       .filter(classification => filters.classifications.has(classification));
     if (selectedBaseClassifications.length === 3) return true;
     if (selectedBaseClassifications.includes(record.classification)) return true;
-
-    const relatedForms = index.formNamesBySpecies.get(record.speciesName) || [];
-    return relatedForms.some(form => {
-      const regions = form.tags.filter(tag => index.regionalTags.has(tag));
-      return regions.some(region => selectedCategories.includes(`regional:${region}`)) ||
-        (form.tags.some(tag => index.megaTags.has(tag)) && selectedCategories.includes("mega")) ||
-        (form.tags.includes("gmax") && selectedCategories.includes("gmax")) ||
-        ((form.tags.includes("male") || form.tags.includes("female")) && selectedCategories.includes("gender"));
-    });
+    return false;
   }
 
   async function matchesStages(record, filters) {
@@ -694,7 +680,7 @@ function setupAdvancedSearch() {
         }
 
         if (matchesRecord(record, filters, index, typeCount) &&
-          await matchesClassification(record, filters, index) &&
+          await matchesClassification(record, filters) &&
           await matchesVariant(record, filters, index) &&
           await matchesStages(record, filters)) {
           matches.push(record);
@@ -729,8 +715,17 @@ function setupAdvancedSearch() {
       left.speciesId - right.speciesId ||
       left.name.localeCompare(right.name)
     );
-    if (randomPick && matches.length > 0) {
-      const randomPool = matches.slice();
+    let resultMatches = matches;
+    if (filters.onePerDexNumber) {
+      const seenSpeciesIds = new Set();
+      resultMatches = matches.filter(record => {
+        if (seenSpeciesIds.has(record.speciesId)) return false;
+        seenSpeciesIds.add(record.speciesId);
+        return true;
+      });
+    }
+    if (randomPick && resultMatches.length > 0) {
+      const randomPool = resultMatches.slice();
       const picks = [];
       const pickCount = Math.min(randomPickCount, randomPool.length);
       for (let index = 0; index < pickCount; index++) {
@@ -738,14 +733,14 @@ function setupAdvancedSearch() {
         picks.push(randomPool.splice(chosenIndex, 1)[0]);
       }
       renderResults(picks);
-      status.textContent = `Random picks: ${picks.length} of ${matches.length} matches.`;
+      status.textContent = `Random picks: ${picks.length} of ${resultMatches.length} matches.`;
       return;
     }
-    renderResults(matches);
-    if (matches.length === 0) {
+    renderResults(resultMatches);
+    if (resultMatches.length === 0) {
       status.textContent = `No matches after checking ${checked} Pokémon.`;
     } else {
-      status.textContent = `Found all ${matches.length} match${matches.length === 1 ? "" : "es"} · checked ${checked} Pokémon.`;
+      status.textContent = `Found all ${resultMatches.length} match${resultMatches.length === 1 ? "" : "es"} · checked ${checked} Pokémon.`;
     }
   }
 
